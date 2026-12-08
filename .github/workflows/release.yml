@@ -1,0 +1,159 @@
+name: release
+
+# tag 推送时自动构建并发布;其他推送只跑测试。
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          check-latest: true
+
+      - name: 格式检查
+        run: |
+          out=$(gofmt -l . | grep -v '^build/' || true)
+          if [ -n "$out" ]; then echo "以下文件未格式化:"; echo "$out"; exit 1; fi
+
+      - name: 静态检查
+        run: go vet ./...
+
+      - name: 测试
+        run: go test ./...
+
+      - name: 竞态检测
+        run: go test -race ./...
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux/amd64,   suffix: linux-amd64 }
+          - { target: linux/arm64,   suffix: linux-arm64 }
+          - { target: linux/arm,     suffix: linux-arm }
+          - { target: windows/amd64, suffix: windows-amd64.exe }
+          - { target: windows/386,   suffix: windows-386.exe }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # 需要完整 git 历史以嵌入 commit 信息
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          check-latest: true
+
+      - name: 构建
+        env:
+          TARGET: ${{ matrix.target }}
+          SUFFIX: ${{ matrix.suffix }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          # matrix.target 形如 linux/amd64,拆成 GOOS/GOARCH
+          export GOOS="${TARGET%/*}" GOARCH="${TARGET#*/}"
+          # 校验 tag 格式,只允许 vX.Y.Z 形式(防止异常 ref 注入到 ldflags)
+          if ! echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "非法的版本标签: $TAG"; exit 1
+          fi
+          # TAG/SHA 只作为 ldflags 的值传入,不参与命令解析
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w \
+              -X 'main.Version=${TAG}' \
+              -X 'main.commit=${SHA}' \
+              -X 'main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)'" \
+            -o "dist/portal-${SUFFIX}" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-${{ matrix.suffix }}
+          path: dist/portal-${{ matrix.suffix }}
+          if-no-files-found: error
+
+  release:
+    name: release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: 构建全部平台
+        run: make cross
+
+      - name: 生成校验和
+        run: make checksums
+
+      - name: 收集产物
+        run: |
+          mkdir -p dist
+          cp build/portal-linux-* build/portal-windows-* dist/
+          cp build/SHA256SUMS dist/
+          ls -la dist/
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/portal-linux-*
+            dist/portal-windows-*
+            dist/SHA256SUMS
+          generate_release_notes: true
+          body: |
+            ## portal ${{ github.ref_name }}
+
+            深大校园网认证命令行工具与守护进程。
+
+            ### 下载
+
+            | 平台 | 文件 |
+            |---|---|
+            | Linux x86-64 | `portal-linux-amd64` |
+            | Linux ARM64 | `portal-linux-arm64` |
+            | Linux ARM | `portal-linux-arm` |
+            | Windows x86-64 | `portal-windows-amd64.exe` |
+            | Windows x86 | `portal-windows-386.exe` |
+
+            校验和见 `SHA256SUMS`。
+
+            ### 快速开始
+
+            ```bash
+            # 1. 账号文件(与二进制同目录)
+            echo '{"username":"你的学号","password":"你的密码"}' > portal-account.txt
+            chmod 600 portal-account.txt
+
+            # 2. 认证
+            ./portal login 'https://net.szu.edu.cn/srun_portal_pc?ac_id=2'
+
+            # 3. 常驻守护(掉线自动重连)
+            ./portal daemon
+
+            # 4. 开机自启
+            ./portal install
+            ```
+
+            完整文档见仓库 README。

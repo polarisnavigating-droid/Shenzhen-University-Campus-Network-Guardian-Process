@@ -1,0 +1,31 @@
+# 构建产物
+/build/
+
+# 账号文件(含明文密码,绝不入库)
+/portal-account.txt
+
+# 本地配置(认证地址记忆)
+/.srun_portal.json
+
+# 运行时产物
+*.log
+*.lock
+
+# 遗留:旧版 Node 单文件(已废弃并删除,保留规则防止误提交)
+/portal.legacy-node
+/portal.node-legacy
+
+# 临时验证程序
+/cmd/rotcheck/
+
+# 编辑器 / IDE 临时文件
+*.swp
+*.swo
+*.swn
+*~
+.idea/
+.vscode/
+
+# 系统文件
+.DS_Store
+Thumbs.db
