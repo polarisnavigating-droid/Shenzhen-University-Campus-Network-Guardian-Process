@@ -339,6 +339,11 @@ func Install(ctx context.Context, env *Env, opt *Options) int {
 		return fail(env, err)
 	}
 	args := platform.DaemonArgs(rawURL)
+	if opt.MultiNIC {
+		// 多网卡守卫必须写进服务参数:自启服务要覆盖全部网卡,
+		// 只在命令行临时加一次没有意义。
+		args = append(args, "--multi-nic")
+	}
 	if err := platform.Install(platform.InstallOptions{
 		ExecPath: exe,
 		Args:     args,
