@@ -166,13 +166,7 @@ portal service      # 查看状态
 | `service` | 查看自启状态 | ❌ | — |
 | `version` | 版本与构建信息 | ❌ | — |
 
-全局参数：`--account` `--interval` `--timeout` `--log-rotate` `--log-keep` `--portable` `--verbose` `--multi-nic`
-
-`--multi-nic` 只对 `daemon` 有意义：为**每张网卡的校园网 IP 各守一个会话**。
-
-校园网按 IP 区分会话 —— 同一账号在有线网卡和 WiFi 上各有独立会话，互为备份。
-单网卡守护只盯默认路由那一个 IP，另一张网卡掉线时它照样报"在线"，掉线得不到修复。
-加上 `--multi-nic` 后，每个地址一条独立守护循环，谁掉线谁自己重连。
+全局参数：`--account` `--interval` `--timeout` `--log-rotate` `--log-keep` `--portable` `--verbose`
 
 ---
 

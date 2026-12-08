@@ -15,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"portal/internal/platform"
 )
 
 // userInfoResp 对应 /cgi-bin/rad_user_info 的响应(字段名与服务器一致)。
@@ -171,8 +169,6 @@ type Client struct {
 	acid          string
 	userIP        string
 	userIPOther   string // 另一栈地址;为空则双栈不可用
-	cfgIP         string // 配置页给出的 IP(默认目标;SetTargetIP("") 时恢复)
-	bindLocalIP   string // 出口绑定的源地址;为空则用系统默认路由
 	doubleStackPC bool
 	accountFilter string
 	trafficCarry  int64 // 流量进位基数(1024 或 1000,来自 portal.TrafficCarry)
@@ -213,7 +209,6 @@ func NewClient(authURL string, cfg *Config, hc *http.Client, log *slog.Logger) (
 		v6Host:        orDefault(cfg.Portal.AuthIP6, u.Host),
 		acid:          cfg.Acid,
 		userIP:        cfg.IP,
-		cfgIP:         cfg.IP,
 		doubleStackPC: cfg.Portal.DoubleStackPC,
 		accountFilter: cfg.Portal.AccountFilter,
 		trafficCarry:  int64(cfg.Portal.TrafficCarry),
@@ -458,63 +453,6 @@ func (c *Client) GetUserInfo(ctx context.Context) error {
 	return nil
 }
 
-// SetTargetIP 把客户端的认证目标切换到指定 IP,并绑定该 IP 作为出口。
-//
-// 多网卡场景(有线 + WiFi 同时接入校园网)下,一个账号在每张网卡上
-// 各有一个独立会话,服务端按 IP 区分。守护进程要为每张网卡各守一个会话,
-// 就得能指定"用哪个 IP 认证、并且请求从哪个 IP 出去"。
-//
-// 绑定出口是必须的:服务端只认请求的源 IP —— 用 WiFi 的地址去认证
-// 有线 IP,服务端会认为源地址与目标不符。
-//
-// IP 为空时恢复默认(配置页给出的 IP + 系统默认路由)。
-func (c *Client) SetTargetIP(ip string) error {
-	if ip == "" {
-		c.userIP = c.cfgIP
-		c.bindLocalIP = ""
-		return c.rebindTransport()
-	}
-	if ip == c.userIP && c.bindLocalIP == ip {
-		return nil
-	}
-	c.userIP = ip
-	c.bindLocalIP = ip
-	return c.rebindTransport()
-}
-
-// rebindTransport 按当前 bindLocalIP 重装 http.Transport 的出口绑定。
-//
-// 绑定地址变了必须换掉 Transport:Transport 内部持有已建立的连接池,
-// 老连接的源地址是绑之前的。
-//
-// 只绑源 IP 不够:路由表里到门户的路径可能仍走另一张网卡(默认路由),
-// 那样会出现"源 IP 是 WiFi 的、实际从有线出去"的不匹配 —— 内核会拒绝
-// 或直接超时。必须同时指定出口网卡(SO_BINDTODEVICE),让路由按那张网卡走。
-func (c *Client) rebindTransport() error {
-	if c.bindLocalIP == "" {
-		return nil
-	}
-	addr := c.bindLocalIP
-	dialer := &net.Dialer{
-		Timeout:   10 * time.Second,
-		LocalAddr: &net.TCPAddr{IP: net.ParseIP(addr)},
-	}
-	if iface := platform.InterfaceForIP(addr); iface != "" {
-		dialer.Control = platform.BindToDevice(iface)
-	}
-	tr, ok := c.hc.Transport.(*http.Transport)
-	if !ok {
-		// 自定义 transport:不能改出口,交给调用方处理
-		return fmt.Errorf("HTTP Transport 不是 *http.Transport,无法绑定源地址 %s", addr)
-	}
-	newTr := tr.Clone()
-	newTr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		return dialer.DialContext(ctx, network, address)
-	}
-	c.hc.Transport = newTr
-	return nil
-}
-
 func joinDomain(user, domain string) string {
 	if domain != "" {
 		return user + "@" + domain
@@ -581,9 +519,7 @@ func (c *Client) refreshIPsFromNIC() {
 				continue
 			}
 			if v4 := ip.To4(); v4 != nil {
-				if c.bindLocalIP == "" {
-					c.userIP = v4.String()
-				}
+				c.userIP = v4.String()
 			} else if ip.To16() != nil {
 				c.userIPOther = ip.String()
 			}

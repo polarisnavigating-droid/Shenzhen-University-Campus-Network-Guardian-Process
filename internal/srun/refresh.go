@@ -53,12 +53,7 @@ func (c *Client) Refresh(ctx context.Context) error {
 // 不重建客户端的原因:HTTP 连接池可以复用,重建会丢失 keep-alive 连接。
 func (c *Client) applyConfig(cfg *Config) {
 	c.acid = cfg.Acid
-	c.cfgIP = cfg.IP
-	// 守护进程显式指定了目标 IP 时保持不动 —— 那是按网卡分工的产物,
-	// 不能被配置页给的"默认路由 IP"覆盖掉。
-	if c.bindLocalIP == "" {
-		c.userIP = cfg.IP
-	}
+	c.userIP = cfg.IP
 	c.doubleStackPC = cfg.Portal.DoubleStackPC
 	c.accountFilter = cfg.Portal.AccountFilter
 	c.trafficCarry = int64(cfg.Portal.TrafficCarry)

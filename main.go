@@ -92,7 +92,6 @@ func run(args []string) int {
 		logRotate   = fs.Int("log-rotate", 5, "日志单文件上限(MB),负数关闭轮转")
 		logKeep     = fs.Int("log-keep", 3, "保留的历史日志份数")
 		portable    = fs.Bool("portable", false, "便携模式:配置与日志都在可执行文件同目录")
-		multiNIC    = fs.Bool("multi-nic", false, "多网卡守卫:为每张网卡的校园网 IP 各守一个会话")
 	)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	// Go 的 flag 包在遇到第一个非 flag 参数后停止解析,
@@ -111,7 +110,6 @@ func run(args []string) int {
 		LogRotateMB: *logRotate,
 		LogKeep:     *logKeep,
 		Portable:    *portable,
-		MultiNIC:    *multiNIC,
 	}
 	// 便携模式是全局开关 —— 路径解析遍布各处,逐层传参会让调用点复杂化
 	platform.Portable = opt.Portable

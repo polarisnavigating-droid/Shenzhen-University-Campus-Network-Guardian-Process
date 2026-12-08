@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -200,12 +199,6 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 	defer cancel()
 	platform.NotifyInterrupt(cancel)
 
-	// 多网卡模式:每张网卡的校园网 IP 各守一个会话。
-	// 单网卡模式只盯默认路由那一个 IP,另一张网卡掉线时它无感知。
-	if opt.MultiNIC {
-		return runMultiNICDaemon(ctx, env, opt, authURL, acid, log, acct)
-	}
-
 	// 客户端初始化纳入守护循环:开机时网络可能还没就绪,
 	// 这时拉不到配置页 —— 退避重试直到网络可用,而不是直接退出。
 	boot := daemon.NewBootstrapper(
@@ -247,53 +240,6 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 }
 
 // Check 离线校验账号文件(不联网),并显示最终选中的各路径。
-// runMultiNICDaemon 以多网卡模式运行守护进程。
-//
-// 与单网卡模式的区别:单网卡只盯配置页给出的那个 IP(即默认路由网卡),
-// 另一张网卡掉线时它照样报"在线",掉线永远得不到修复。
-// 多网卡模式为每张网卡的校园网 IP 各跑一条守护循环。
-func runMultiNICDaemon(
-	ctx context.Context,
-	env *Env,
-	opt *Options,
-	authURL, acid string,
-	log *slog.Logger,
-	acct *account.Account,
-) int {
-	ips, err := daemon.DiscoverCampusIPs()
-	if err != nil {
-		return fail(env, err)
-	}
-	if len(ips) == 0 {
-		return fail(env, errors.New("未发现可用的校园网 IPv4 地址(网卡未连接或未获取到地址)"))
-	}
-	log.Info("检测到校园网地址", "IP", daemon.DescribeIPs(ips))
-
-	guard := daemon.NewMultiNICGuard(
-		func(ctx context.Context, ip string) (daemon.PortalClient, error) {
-			cli, err := newClient(ctx, opt, authURL, acid, log)
-			if err != nil {
-				return nil, err
-			}
-			cli.SetRefreshContext(srun.RefreshContext{AuthURL: authURL, Acid: acid})
-			return cli, nil
-		},
-		acct,
-		daemon.Options{
-			Interval: opt.Interval,
-			Timeout:  opt.Timeout,
-			Logger:   log,
-		},
-		log,
-	)
-
-	if err := guard.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		log.Error("多网卡守护异常退出", "错误", err.Error())
-		return 1
-	}
-	return 0
-}
-
 func Check(env *Env, opt *Options) int {
 	acct, err := loadAccount(opt)
 	if err != nil {
@@ -339,11 +285,6 @@ func Install(ctx context.Context, env *Env, opt *Options) int {
 		return fail(env, err)
 	}
 	args := platform.DaemonArgs(rawURL)
-	if opt.MultiNIC {
-		// 多网卡守卫必须写进服务参数:自启服务要覆盖全部网卡,
-		// 只在命令行临时加一次没有意义。
-		args = append(args, "--multi-nic")
-	}
 	if err := platform.Install(platform.InstallOptions{
 		ExecPath: exe,
 		Args:     args,

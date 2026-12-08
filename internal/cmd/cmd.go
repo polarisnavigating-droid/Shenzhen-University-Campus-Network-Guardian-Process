@@ -33,8 +33,6 @@ type Options struct {
 	LogKeep int
 	// Portable 启用便携模式:配置与运行数据都在可执行文件同目录。
 	Portable bool
-	// MultiNIC 启用多网卡守卫:为每张网卡的校园网 IP 各守一个会话。
-	MultiNIC bool
 }
 
 // Env 承载命令执行所需的外部依赖,便于测试注入。
