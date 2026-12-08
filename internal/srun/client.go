@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"portal/internal/platform"
 )
 
 // userInfoResp 对应 /cgi-bin/rad_user_info 的响应(字段名与服务器一致)。
@@ -484,6 +486,10 @@ func (c *Client) SetTargetIP(ip string) error {
 //
 // 绑定地址变了必须换掉 Transport:Transport 内部持有已建立的连接池,
 // 老连接的源地址是绑之前的。
+//
+// 只绑源 IP 不够:路由表里到门户的路径可能仍走另一张网卡(默认路由),
+// 那样会出现"源 IP 是 WiFi 的、实际从有线出去"的不匹配 —— 内核会拒绝
+// 或直接超时。必须同时指定出口网卡(SO_BINDTODEVICE),让路由按那张网卡走。
 func (c *Client) rebindTransport() error {
 	if c.bindLocalIP == "" {
 		return nil
@@ -492,6 +498,9 @@ func (c *Client) rebindTransport() error {
 	dialer := &net.Dialer{
 		Timeout:   10 * time.Second,
 		LocalAddr: &net.TCPAddr{IP: net.ParseIP(addr)},
+	}
+	if iface := platform.InterfaceForIP(addr); iface != "" {
+		dialer.Control = platform.BindToDevice(iface)
 	}
 	tr, ok := c.hc.Transport.(*http.Transport)
 	if !ok {
