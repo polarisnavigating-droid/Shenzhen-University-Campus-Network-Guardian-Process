@@ -42,11 +42,9 @@ type AuthError struct {
 }
 
 func (e *AuthError) Error() string {
-	if e.Code != "" {
+	// 错误码没有意义时(如数字 0)只显示消息,避免 "认证失败(0)" 这种提示
+	if e.Code != "" && e.Code != "0" {
 		return fmt.Sprintf("%s(%s)", e.Message, e.Code)
-	}
-	if e.Err != nil {
-		return e.Message
 	}
 	return e.Message
 }
@@ -122,13 +120,28 @@ func classifyNetworkError(err error) ErrorKind {
 	return KindTemporary
 }
 
-// classifyAuthError 对服务端返回的错误码分类。
+// classifyAuthError 对服务端返回的错误分类。
+//
+// code 是错误码(E2531 这类),message 是错误文案。
+// 服务端有时只在 message 里给出英文错误串(如 some_parameter_error),
+// 这时也要能归类 —— 只看 code 会把它误判成临时错误。
 func classifyAuthError(code, message string) ErrorKind {
-	if code == "" {
-		return KindUnknown
-	}
 	if permanentCodes[code] {
 		return KindPermanent
+	}
+	// 服务端只在错误文案里给出标识的情况
+	if code == "" || code == "0" {
+		switch {
+		case strings.Contains(message, "parameter_error"):
+			// 请求参数有问题(账号格式不对等),重试无用
+			return KindPermanent
+		case strings.Contains(message, "password") || strings.Contains(message, "bind"):
+			// 凭据相关
+			return KindPermanent
+		}
+	}
+	if code == "" {
+		return KindUnknown
 	}
 	return KindTemporary
 }

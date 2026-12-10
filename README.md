@@ -31,21 +31,35 @@
 
 ### 方式一：Releases 下载（推荐）
 
-从 [Releases](https://github.com/polarisnavigating-droid/Shenzhen-University-Campus-Network-Guardian-Process/releases) 下载对应平台的二进制：
+从 [Releases](https://github.com/polarisnavigating-droid/Shenzhen-University-Campus-Network-Guardian-Process/releases) 下载对应平台的压缩包：
 
 | 平台 | 文件名 |
 |---|---|
-| Linux x86-64 | `portal-linux-amd64` |
-| Linux ARM64 | `portal-linux-arm64` |
-| Linux ARM | `portal-linux-arm` |
-| Windows x86-64 | `portal-windows-amd64.exe` |
-| Windows x86 | `portal-windows-386.exe` |
+| Linux x86-64 | `portal-1.1.0-linux-amd64.tar.gz` |
+| Linux ARM64 | `portal-1.1.0-linux-arm64.tar.gz` |
+| Linux ARM | `portal-1.1.0-linux-arm.tar.gz` |
+| Windows x86-64 | `portal-1.1.0-windows-amd64.exe.zip` |
+| Windows x86 | `portal-1.1.0-windows-386.exe.zip` |
 
 每个 Release 附带 `SHA256SUMS`，可用于校验完整性：
 
 ```bash
 sha256sum -c SHA256SUMS
 ```
+
+解压并使用：
+
+```bash
+tar -xzf portal-1.1.0-linux-amd64.tar.gz
+mv portal-linux-amd64 portal        # 重命名为 portal,后续命令更短
+chmod +x portal
+./portal setup                      # 交互式初始化
+```
+
+Windows 解压后把 `portal-windows-amd64.exe` 改名为 `portal.exe` 即可。
+
+> 压缩包内含：可执行文件、README、LICENSE、示例账号文件
+> `portal-account.txt.example`（复制它并填入真实账号，或直接跑 `portal setup`）。
 
 ### 方式二：一键安装脚本（Linux）
 
@@ -55,14 +69,13 @@ curl -fsSL https://raw.githubusercontent.com/polarisnavigating-droid/Shenzhen-Un
 
 脚本会自动识别架构、下载二进制、校验 SHA256、安装 systemd 用户服务。
 
-### 方式三：包管理器
+### 方式三：自行打包
+
+用仓库里的打包脚本产出标准压缩包（不含任何本地配置）：
 
 ```bash
-# Debian / Ubuntu
-sudo apt install ./portal-linux-amd64.deb
-
-# 或直接解压
-tar -xzf portal-linux-amd64.tar.gz
+make cross
+scripts/package.sh          # 产出到 dist/
 ```
 
 ---
@@ -142,7 +155,7 @@ portal logout       # 注销下线
 portal daemon       # 常驻保活：掉线自动重连
 ```
 
-`login` / `status` / `logout` / `run` 都可以省略地址参数 —— 程序会记住上次使用的认证地址。
+`login` / `status` / `logout` / `daemon` 都可以省略地址参数 —— 程序会记住上次使用的认证地址。
 
 ### 开机自启
 

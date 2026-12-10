@@ -92,7 +92,8 @@ func resolveTarget(url string) (authURL, acid string, err error) {
 	if env.AuthURL != "" && env.Acid != "" {
 		return env.AuthURL, env.Acid, nil
 	}
-	return "", "", errors.New("未提供认证地址:请在命令后附上认证页 URL,或先执行一次带 URL 的 login 让程序记住")
+	return "", "", errors.New("未提供认证地址:请在命令后附上认证页 URL(如 login 'https://<服务器>/srun_portal_pc?ac_id=1')," +
+		"\n  首次使用建议直接运行 portal setup 交互式完成全部配置")
 }
 
 // setup 完成所有需要联网的命令的公共前置步骤:
@@ -112,6 +113,17 @@ func setup(ctx context.Context, env *Env, opt *Options) (cli *srun.Client, log *
 		return nil, nil, nil, "", "", err
 	}
 	return cli, log, closeLog, authURL, acid, nil
+}
+
+// setupWithAccount 在 setup 之前先确认账号文件存在。
+//
+// 顺序很重要:新用户什么都没有时,应该先告诉他"去跑 setup",
+// 而不是先报"未提供认证地址" —— 后者会让人以为是 URL 的问题。
+func setupWithAccount(ctx context.Context, env *Env, opt *Options) (cli *srun.Client, log *slog.Logger, closeLog func(), authURL, acid string, err error) {
+	if _, err := loadAccount(opt); err != nil {
+		return nil, nil, nil, "", "", err
+	}
+	return setup(ctx, env, opt)
 }
 
 // newClient 拉取配置并构造客户端。

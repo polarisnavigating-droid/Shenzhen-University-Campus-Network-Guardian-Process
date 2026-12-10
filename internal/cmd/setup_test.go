@@ -60,7 +60,7 @@ func TestAccountSaveRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "portal-account.txt")
 
-	acct := &account.Account{Username: "  2025150128  ", Password: "s3cret"}
+	acct := &account.Account{Username: "  20250001  ", Password: "s3cret"}
 	if err := account.Save(p, acct); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestAccountSaveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Username != "2025150128" {
+	if got.Username != "20250001" {
 		t.Errorf("用户名 = %q(应去掉首尾空白)", got.Username)
 	}
 	if got.Password != "s3cret" {

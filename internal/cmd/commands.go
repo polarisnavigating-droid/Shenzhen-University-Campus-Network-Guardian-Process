@@ -16,7 +16,7 @@ import (
 
 // Login 认证一次。
 func Login(ctx context.Context, env *Env, opt *Options) int {
-	cli, log, closeLog, authURL, acid, err := setup(ctx, env, opt)
+	cli, log, closeLog, authURL, acid, err := setupWithAccount(ctx, env, opt)
 	if err != nil {
 		return fail(env, err)
 	}
@@ -101,7 +101,7 @@ func Status(ctx context.Context, env *Env, opt *Options) int {
 
 // Logout 注销下线。
 func Logout(ctx context.Context, env *Env, opt *Options) int {
-	cli, _, closeLog, _, _, err := setup(ctx, env, opt)
+	cli, _, closeLog, _, _, err := setupWithAccount(ctx, env, opt)
 	if err != nil {
 		return fail(env, err)
 	}

@@ -10,6 +10,19 @@ func lookupZh(s string) string {
 	return s
 }
 
+// meaningful 判断一个值是否携带信息。
+//
+// 服务端在某些失败路径下会返回数字 0 或 "ok" 作为 error 字段 ——
+// 那是"没有具体错误码"而非错误码本身。原样显示会让用户看到
+// "认证失败: 0(0)" 这种没法理解的提示。
+func meaningful(s string) bool {
+	switch s {
+	case "", "0", "ok", "OK", "null", "nil":
+		return false
+	}
+	return true
+}
+
 // FriendlyErr 把服务器响应翻译为可读错误文案。
 // 优先级与原版 Translate.translateError 一致:
 //
@@ -18,17 +31,24 @@ func lookupZh(s string) string {
 // 与原版的差异:省略英文 camelCase 消息归一化(messageFormat),服务器在中文
 // 环境下实际返回以 ecode 为主,原文回退已足够;如需完全对齐再补归一化即可。
 func FriendlyErr(ployMsg, ecode, errorMsg, err string) string {
-	if ployMsg != "" && !strings.HasPrefix(ployMsg, "E0000") {
+	if meaningful(ployMsg) && !strings.HasPrefix(ployMsg, "E0000") {
 		return lookupZh(ployMsg)
 	}
 	if ecode == "E2901" {
-		return lookupZh(errorMsg)
+		if meaningful(errorMsg) {
+			return lookupZh(errorMsg)
+		}
+		return "第三方认证失败"
 	}
-	if ecode != "" {
+	if meaningful(ecode) {
 		return lookupZh(ecode)
 	}
-	if errorMsg != "" {
+	if meaningful(errorMsg) {
 		return lookupZh(errorMsg)
 	}
-	return lookupZh(err)
+	if meaningful(err) {
+		return lookupZh(err)
+	}
+	// 全部字段都没有有效信息 —— 给一句能行动的话
+	return "认证失败(服务端未返回具体原因)"
 }

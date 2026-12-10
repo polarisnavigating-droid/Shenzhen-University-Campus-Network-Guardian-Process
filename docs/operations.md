@@ -26,7 +26,7 @@ portal check
 ```
 
 ```
-账号文件: /home/user/srun/portal-account.txt (用户: 2025150128)
+账号文件: /home/user/.config/srun/portal-account.txt (用户: 你的学号)
 记忆文件: /home/user/srun/.srun_portal.json ({"authURL":"https://net.szu.edu.cn","acid":"2"})
 日志文件: /home/user/.config/srun/portal.log
 模式: 标准
@@ -78,7 +78,7 @@ portal setup
 ```
 检测到已有配置:
   认证地址  https://net.szu.edu.cn/srun_portal_pc?ac_id=2
-  学号    2025150128
+  学号    你的学号
   账号文件 /home/user/.config/srun/portal-account.txt
 
   [1] 重新配置  [2] 只重新认证  [3] 取消

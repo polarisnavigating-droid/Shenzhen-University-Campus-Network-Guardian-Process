@@ -65,7 +65,9 @@ func Load(path string) (*Account, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("账号文件不存在: %s(需为 JSON 格式 {\"username\":\"...\",\"password\":\"...\"})", path)
+			return nil, fmt.Errorf("账号文件不存在: %s\n"+
+				"  运行 portal setup 可交互式创建(推荐),"+
+				"或手动创建内容为 {\"username\":\"你的学号\",\"password\":\"你的密码\"} 的文件", path)
 		}
 		return nil, fmt.Errorf("账号文件读取失败: %w", err)
 	}

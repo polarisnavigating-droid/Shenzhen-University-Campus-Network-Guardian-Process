@@ -448,7 +448,7 @@ func setup(ctx, env, opt) (cli *srun.Client, log *slog.Logger,
 
 ```json
 // portal-account.txt
-{"username": "2025150128", "password": "..."}
+{"username": "你的学号", "password": "..."}
 
 // .srun_portal.json
 {"authURL": "https://net.szu.edu.cn", "acid": "2"}

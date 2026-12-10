@@ -54,7 +54,7 @@ func TestSetupUIAskURLEmpty(t *testing.T) {
 
 // TestSetupUIAskUsernameEmpty 空学号应重试。
 func TestSetupUIAskUsernameEmpty(t *testing.T) {
-	in := strings.NewReader("\n  \n2025150128\n")
+	in := strings.NewReader("\n  \n20250001\n")
 	var out bytes.Buffer
 	ui := &setupUI{term: platform.NewTerminal(in, &out)}
 
@@ -62,7 +62,7 @@ func TestSetupUIAskUsernameEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if user != "2025150128" {
+	if user != "20250001" {
 		t.Errorf("得到 %q", user)
 	}
 }
@@ -125,7 +125,7 @@ func TestSetupUIExistingConfigFound(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
 
 	acctPath := filepath.Join(dir, "acct.txt")
-	if err := os.WriteFile(acctPath, []byte(`{"username":"2025150128","password":"x"}`), 0o600); err != nil {
+	if err := os.WriteFile(acctPath, []byte(`{"username":"20250001","password":"x"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// 记忆文件写到账号文件同目录(与 account.envPath 规则一致)
@@ -142,7 +142,7 @@ func TestSetupUIExistingConfigFound(t *testing.T) {
 	if !ok {
 		t.Fatal("应检测到已有配置")
 	}
-	if acct.Username != "2025150128" {
+	if acct.Username != "20250001" {
 		t.Errorf("学号 = %q", acct.Username)
 	}
 	if url != "https://net.szu.edu.cn" {

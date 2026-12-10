@@ -1,5 +1,6 @@
 # 构建产物
 /build/
+/dist/
 
 # 账号文件(含明文密码,绝不入库)
 /portal-account.txt
