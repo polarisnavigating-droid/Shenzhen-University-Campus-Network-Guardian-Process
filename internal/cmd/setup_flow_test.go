@@ -52,7 +52,7 @@ func TestSetupUIAskURLEmpty(t *testing.T) {
 	}
 }
 
-// TestSetupUIAskUsernameEmpty 空学号应重试。
+// TestSetupUIAskUsernameEmpty 空校园卡号应重试。
 func TestSetupUIAskUsernameEmpty(t *testing.T) {
 	in := strings.NewReader("\n  \n20250001\n")
 	var out bytes.Buffer
@@ -143,7 +143,7 @@ func TestSetupUIExistingConfigFound(t *testing.T) {
 		t.Fatal("应检测到已有配置")
 	}
 	if acct.Username != "20250001" {
-		t.Errorf("学号 = %q", acct.Username)
+		t.Errorf("校园卡号 = %q", acct.Username)
 	}
 	if url != "https://net.szu.edu.cn" {
 		t.Errorf("地址 = %q", url)

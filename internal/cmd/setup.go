@@ -19,7 +19,7 @@ type setupUI struct {
 
 // Setup 是 `portal setup` 的实现:交互式完成首次配置。
 //
-// 流程:认证地址 → 学号 → 密码 → 确认 → 保存 → 认证 → 询问是否装自启。
+// 流程:认证地址 → 校园卡号 → 密码 → 确认 → 保存 → 认证 → 询问是否装自启。
 // 非交互环境(无 TTY)直接报错退出,避免脚本/CI 卡住。
 func Setup(ctx context.Context, env *Env, opt *Options) int {
 	if !platform.IsInteractive() {
@@ -42,7 +42,7 @@ func (u *setupUI) run(ctx context.Context, env *Env, opt *Options) int {
 	if acct, url, ok := u.existingConfig(opt); ok {
 		t.Printf("%s检测到已有配置:%s\n", bold, rst)
 		t.Printf("  认证地址  %s\n", url)
-		t.Printf("  学号    %s\n", acct.Username)
+		t.Printf("  校园卡号 %s\n", acct.Username)
 		t.Printf("  账号文件 %s\n\n", platform.AccountPath())
 		choice, err := t.Line("  [1] 重新配置  [2] 只重新认证  [3] 取消\n  > ")
 		if err != nil {
@@ -65,7 +65,7 @@ func (u *setupUI) run(ctx context.Context, env *Env, opt *Options) int {
 		return fail(env, err)
 	}
 
-	// 2. 学号
+	// 2. 校园卡号
 	username, err := u.askUsername()
 	if err != nil {
 		return fail(env, err)
@@ -80,7 +80,7 @@ func (u *setupUI) run(ctx context.Context, env *Env, opt *Options) int {
 	// 4. 确认
 	t.Printf("\n%s请确认以下信息:%s\n", dim, rst)
 	t.Printf("  认证地址  %s\n", url)
-	t.Printf("  学号    %s\n", username)
+	t.Printf("  校园卡号 %s\n", username)
 	t.Printf("  密码    %d 个字符\n\n", len(password))
 	ok, err := t.Confirm("确认无误?", true)
 	if err != nil {
@@ -177,16 +177,16 @@ func (u *setupUI) askURL() (string, error) {
 	}
 }
 
-// askUsername 询问学号。
+// askUsername 询问校园卡号。
 func (u *setupUI) askUsername() (string, error) {
 	t := u.term
 	for {
-		s, err := t.Line(fmt.Sprintf("%s学号%s ", cyn, rst))
+		s, err := t.Line(fmt.Sprintf("%s校园卡号%s ", cyn, rst))
 		if err != nil {
 			return "", err
 		}
 		if s == "" {
-			t.Printf("%s  学号不能为空%s\n", yel, rst)
+			t.Printf("%s  校园卡号不能为空%s\n", yel, rst)
 			continue
 		}
 		t.Println()
@@ -222,7 +222,7 @@ func (u *setupUI) askPassword() (string, error) {
 
 // authenticate 保存记忆文件并尝试认证,失败时给出诊断并询问是否重填凭据。
 //
-// 重试时**重新询问**地址/学号/密码 —— 用户可能只是密码敲错了,
+// 重试时**重新询问**地址/校园卡号/密码 —— 用户可能只是密码敲错了,
 // 直接用同样的凭据再试没有意义。
 func (u *setupUI) authenticate(ctx context.Context, env *Env, opt *Options, acct *account.Account, url string) bool {
 	t := u.term
@@ -321,7 +321,7 @@ func (u *setupUI) printNetworkHints(url string) {
 // printPermanentHints 给出账号类问题的排查提示。
 func (u *setupUI) printPermanentHints(err error) {
 	u.term.Printf("%s  可能原因:%s\n", dim, rst)
-	u.term.Printf("    · 学号或密码有误\n")
+	u.term.Printf("    · 校园卡号或密码有误\n")
 	u.term.Printf("    · 账号被停用或欠费\n")
 	u.term.Printf("    · 需要先在网页端激活账号\n\n")
 }

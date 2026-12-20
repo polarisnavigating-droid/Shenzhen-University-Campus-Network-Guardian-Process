@@ -26,7 +26,7 @@ portal check
 ```
 
 ```
-账号文件: /home/user/.config/srun/portal-account.txt (用户: 你的学号)
+账号文件: /home/user/.config/srun/portal-account.txt (用户: 你的校园卡号)
 记忆文件: /home/user/srun/.srun_portal.json ({"authURL":"https://net.szu.edu.cn","acid":"2"})
 日志文件: /home/user/.config/srun/portal.log
 模式: 标准
@@ -42,7 +42,7 @@ portal setup
 
 1. **认证服务器地址** —— 从浏览器地址栏复制，需含 `ac_id` 参数
    （教学区与宿舍区地址不同，程序不给默认值）
-2. **学号**
+2. **校园卡号**
 3. **密码** —— 输入不回显，需二次确认
 
 随后保存账号文件（权限 600）、立即验证认证是否成功，并询问是否安装开机自启。
@@ -66,7 +66,7 @@ portal setup
 ✗ 认证失败: 帐号或密码错误 (E2553)
 
   可能原因:
-    · 学号或密码有误
+    · 校园卡号或密码有误
     · 账号被停用或欠费
     · 需要先在网页端激活账号
 
@@ -78,7 +78,7 @@ portal setup
 ```
 检测到已有配置:
   认证地址  https://net.szu.edu.cn/srun_portal_pc?ac_id=2
-  学号    你的学号
+  校园卡号 你的校园卡号
   账号文件 /home/user/.config/srun/portal-account.txt
 
   [1] 重新配置  [2] 只重新认证  [3] 取消
