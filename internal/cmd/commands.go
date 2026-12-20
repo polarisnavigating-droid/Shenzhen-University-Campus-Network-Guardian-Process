@@ -11,11 +11,16 @@ import (
 	"portal/internal/account"
 	"portal/internal/daemon"
 	"portal/internal/platform"
+	"portal/internal/router"
 	"portal/internal/srun"
 )
 
 // Login 认证一次。
 func Login(ctx context.Context, env *Env, opt *Options) int {
+	// 宿舍区(Dr.COM)走独立路径:协议、展示字段都不同
+	if portalZone() == "dorm" {
+		return dormLogin(ctx, env, opt)
+	}
 	cli, log, closeLog, authURL, acid, err := setupWithAccount(ctx, env, opt)
 	if err != nil {
 		return fail(env, err)
@@ -23,7 +28,10 @@ func Login(ctx context.Context, env *Env, opt *Options) int {
 	defer closeLog()
 
 	// 认证地址记入记忆文件,之后可省略 URL
-	if err := account.SaveEnv(authURL, acid); err != nil {
+	// (读-改-写:保留 drcomURL/lastProto 等双区字段,不能整文件覆盖)
+	envData := account.ReadEnv()
+	envData.AuthURL, envData.Acid = authURL, acid
+	if err := account.SaveEnvFull(envData); err != nil {
 		log.Warn("保存认证地址失败", "错误", err.Error())
 	}
 
@@ -81,6 +89,9 @@ func (a *daemonAuthLocker) Lock() (func(), error) {
 
 // Status 查询在线状态。退出码:在线 0,离线 1。
 func Status(ctx context.Context, env *Env, opt *Options) int {
+	if portalZone() == "dorm" {
+		return dormStatus(ctx, env, opt)
+	}
 	cli, _, closeLog, _, _, err := setup(ctx, env, opt)
 	if err != nil {
 		return fail(env, err)
@@ -101,6 +112,9 @@ func Status(ctx context.Context, env *Env, opt *Options) int {
 
 // Logout 注销下线。
 func Logout(ctx context.Context, env *Env, opt *Options) int {
+	if portalZone() == "dorm" {
+		return dormLogout(ctx, env, opt)
+	}
 	cli, _, closeLog, _, _, err := setupWithAccount(ctx, env, opt)
 	if err != nil {
 		return fail(env, err)
@@ -199,10 +213,11 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 	defer cancel()
 	platform.NotifyInterrupt(cancel)
 
-	// 客户端初始化纳入守护循环:开机时网络可能还没就绪,
-	// 这时拉不到配置页 —— 退避重试直到网络可用,而不是直接退出。
-	boot := daemon.NewBootstrapper(
-		func(ctx context.Context) (daemon.PortalClient, error) {
+	// 双区路由:按 SSID 在 srun(教学)/Dr.COM(宿舍)之间切换。
+	// srun 客户端惰性构造(拉配置页需要网络,失败可重试),drcom 构造零开销。
+	envData := account.ReadEnv()
+	sw := router.New(router.Config{
+		Srun: func(ctx context.Context) (router.Portal, error) {
 			cli, err := newClient(ctx, opt, authURL, acid, log)
 			if err != nil {
 				return nil, err
@@ -210,6 +225,15 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 			cli.SetRefreshContext(srun.RefreshContext{AuthURL: authURL, Acid: acid})
 			return cli, nil
 		},
+		DrcomNew:  func() router.Portal { return dormClient() },
+		LastProto: router.ProtoName(envData.LastProto),
+		SaveLast:  func(p router.ProtoName) { _ = account.SaveProto(string(p)) }, //nolint:errcheck // 持久化失败不影响守护
+	})
+	// 客户端初始化纳入守护循环:开机时网络可能还没就绪,
+	// 这时拉不到配置页 —— 退避重试直到网络可用,而不是直接退出。
+	// router 构造本身零网络开销,重试发生在 tick 的首次查询里。
+	boot := daemon.NewBootstrapper(
+		func(ctx context.Context) (daemon.PortalClient, error) { return sw, nil },
 		log,
 		opt.Interval,
 		opt.Timeout,
@@ -219,7 +243,9 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 		// 只有 ctx 取消才会到这里(网络不通会一直重试)
 		return fail(env, err)
 	}
-	_ = account.SaveEnv(authURL, acid)
+	// 记忆文件读-改-写:保留 drcomURL/lastProto,只更新教学区字段
+	envData.AuthURL, envData.Acid = authURL, acid
+	_ = account.SaveEnvFull(envData) //nolint:errcheck // 记忆文件写失败不影响守护
 
 	d := daemon.New(cli, acct, daemon.Options{
 		Interval: opt.Interval,

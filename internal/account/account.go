@@ -83,9 +83,17 @@ func Load(path string) (*Account, error) {
 }
 
 // Env 是 ~/.srun_portal.json 的内容(字段名与原版一致)。
+//
+// 双区扩展(2026-12):authURL/acid 是教学区(srun),DrcomURL 是宿舍区(Dr.COM),
+// LastProto 记录上次成功认证的协议,供未知网络(有线等)优先尝试。
+// DrcomPageURL 是宿舍区认证页 URL —— 它带着 wlanuserip/wlanacip 等网络参数,
+// Dr.COM 登录必须带这些参数(缺了服务器返回 503)。
 type Env struct {
-	AuthURL string `json:"authURL"`
-	Acid    string `json:"acid"`
+	AuthURL      string `json:"authURL"`
+	Acid         string `json:"acid"`
+	DrcomURL     string `json:"drcomURL,omitempty"`
+	DrcomPageURL string `json:"drcomPageURL,omitempty"`
+	LastProto    string `json:"lastProto,omitempty"` // "srun" | "drcom"
 }
 
 // envPath 决定记忆文件的路径 —— 读与写共用同一套规则。
@@ -127,4 +135,18 @@ func ReadEnv() Env {
 func SaveEnv(authURL, acid string) error {
 	b, _ := json.Marshal(Env{AuthURL: authURL, Acid: acid}) //nolint:errcheck // 结构体序列化不会失败
 	return platform.WriteFileAtomic(envPath(), b, 0o600)
+}
+
+// SaveEnvFull 原样写入整个记忆文件(保留所有字段)。
+func SaveEnvFull(env Env) error {
+	b, _ := json.Marshal(env) //nolint:errcheck // 结构体序列化不会失败
+	return platform.WriteFileAtomic(envPath(), b, 0o600)
+}
+
+// SaveProto 只更新 lastProto 字段(读-改-写,保留其余字段)。
+// 双区守护在未知网络成功认证后调用,供下次优先尝试。
+func SaveProto(proto string) error {
+	env := ReadEnv()
+	env.LastProto = proto
+	return SaveEnvFull(env)
 }

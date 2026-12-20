@@ -42,6 +42,7 @@ const usage = `portal —— 深大校园网认证工具
   logout [URL]    注销下线
   daemon [URL]    常驻保活:掉线自动重连(Ctrl-C 退出)
   check           离线校验账号文件(不联网)
+  config [URL]    写入宿舍区认证页地址(不联网)
   install         安装开机自启服务
   uninstall       卸载开机自启服务
   service         查看服务状态
@@ -55,6 +56,7 @@ const usage = `portal —— 深大校园网认证工具
   --log-rotate <MB>  日志单文件上限(默认 5,负数关闭轮转)
   --log-keep <份数>  保留的历史日志份数(默认 3)
   --portable         便携模式:配置与日志都在可执行文件同目录
+  --install-path <目录>  config 时把程序复制到该目录(如 ~/.local/bin,使其在 PATH 里可用)
   --verbose          详细日志
 
 示例:
@@ -92,6 +94,7 @@ func run(args []string) int {
 		logRotate   = fs.Int("log-rotate", 5, "日志单文件上限(MB),负数关闭轮转")
 		logKeep     = fs.Int("log-keep", 3, "保留的历史日志份数")
 		portable    = fs.Bool("portable", false, "便携模式:配置与日志都在可执行文件同目录")
+		installPath = fs.String("install-path", "", "config --install:把程序装到指定目录(如 ~/.local/bin)")
 	)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	// Go 的 flag 包在遇到第一个非 flag 参数后停止解析,
@@ -110,6 +113,7 @@ func run(args []string) int {
 		LogRotateMB: *logRotate,
 		LogKeep:     *logKeep,
 		Portable:    *portable,
+		InstallPath: *installPath,
 	}
 	// 便携模式是全局开关 —— 路径解析遍布各处,逐层传参会让调用点复杂化
 	platform.Portable = opt.Portable
@@ -141,6 +145,8 @@ func run(args []string) int {
 		return cmd.Setup(ctx, env, opt)
 	case "check":
 		return cmd.Check(env, opt)
+	case "config":
+		return cmd.Config(env, opt)
 	case "install":
 		return cmd.Install(ctx, env, opt)
 	case "uninstall":

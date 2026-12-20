@@ -8,6 +8,20 @@
 ## [未发布]
 
 ### 新增
+- **双区支持:宿舍区 Dr.COM 认证自动切换**
+  - 按 WiFi 名称自动选择协议:`SZU_WIFI` → 教学区(srun),`SZU_CTC&CMCC` → 宿舍区(Dr.COM eportal)
+  - 未知网络(有线/陌生 WiFi):先试上次成功的协议,失败则两个都试,成功后记住(`lastProto` 记忆文件字段)
+  - 守护进程跨区移动时自动换协议,状态机/退避/错误分类语义不变
+  - 新增 `internal/drcom` 协议适配(无加密、JSONP、按来源 IP 会话)与 `internal/router` 路由层
+  - `platform.WiFiSSID()` SSID 探测(Linux nmcli/iwgetid,Windows netsh),探测失败归入"未知"而非误判
+  - setup 向导新增"宿舍区认证地址/认证页地址"步骤
+  - 记忆文件新增 `drcomURL`/`drcomPageURL`/`lastProto` 字段,旧配置文件完全兼容
+  - 新增 `portal config` 子命令:写入宿舍区认证页地址、`--install-path` 把程序装进 PATH
+- **修复**
+  - Dr.COM 登录请求必须带 `wlan_user_ip`/`wlan_ac_ip` 等网络参数,缺失时服务器返回 503
+    (本机 IP 从网卡探测,AC IP 从认证页 URL 解析)
+  - 记忆文件整文件覆写会抹掉另一区配置 —— 改为读-改-写
+  - 认证错误分类只认英文 `password`,Dr.COM 的中文"密码错误"被误判为可重试
 - **`portal setup` 交互式初始化向导**
   - 依次询问认证地址 / 校园卡号 / 密码,保存后立即验证认证
   - 认证地址格式校验(协议、路径、ac_id 参数)与就地重试
