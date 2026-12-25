@@ -65,6 +65,9 @@ func drcomDefaultURL() string {
 //
 // 用复制而非软链:软链在原二进制被移动/删除后会指向失效路径,
 // 而用户装完通常就把它当成一个独立程序用。
+//
+// 先写临时文件再 rename:目标文件正被运行时直接覆盖会 ETXTBSY
+// (text file busy)—— 那正是"正在用这个 portal 命令"的常见情形。
 func installBinary(dir string) error {
 	if dir == "" {
 		return fmt.Errorf("未指定安装目录")
@@ -83,13 +86,26 @@ func installBinary(dir string) error {
 	defer src.Close()
 
 	target := filepath.Join(dir, "portal")
-	dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755) //nolint:gosec // 目标路径由用户指定
+	tmp, err := os.CreateTemp(dir, ".portal-install-*")
 	if err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", target, err)
+		return fmt.Errorf("创建临时文件失败: %w", err)
 	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, src); err != nil {
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // rename 成功后这里是无害的空操作
+
+	if _, err := io.Copy(tmp, src); err != nil {
+		tmp.Close()
 		return fmt.Errorf("复制程序失败: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("写入临时文件失败: %w", err)
+	}
+	if err := os.Chmod(tmpName, 0o755); err != nil {
+		return fmt.Errorf("设置权限失败: %w", err)
+	}
+	// rename 是原子操作:要么旧文件还在,要么新文件已就位,不会出现半截文件
+	if err := os.Rename(tmpName, target); err != nil {
+		return fmt.Errorf("替换 %s 失败: %w", target, err)
 	}
 	return nil
 }

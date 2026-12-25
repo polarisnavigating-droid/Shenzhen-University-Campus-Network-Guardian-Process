@@ -138,6 +138,39 @@ func TestConfigInstallIsIdempotent(t *testing.T) {
 	}
 }
 
+// 目标文件正被运行时也要能替换(ETXTBSY: text file busy)。
+// 写临时文件再 rename 避开这个限制。
+func TestConfigInstallReplacesRunningBinary(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	binDir := filepath.Join(home, ".local", "bin")
+	target := filepath.Join(binDir, "portal")
+
+	// 先放一个占位文件,并以写方式持有它(模拟"正在使用")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+
+	var buf bytes.Buffer
+	if code := Config(newEnv(&buf), &Options{InstallPath: binDir}); code != 0 {
+		t.Fatalf("替换失败: %s", buf.String())
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() == 0 {
+		t.Error("替换后文件不应为空")
+	}
+}
+
 // install 目标必须叫 portal(与命令名一致)。
 func TestConfigInstallTargetName(t *testing.T) {
 	if platform.AccountFileName == "portal" {
