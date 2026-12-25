@@ -9,8 +9,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -97,6 +99,32 @@ func validateDormPageURL(s string) string {
 		return "地址缺少 wlanacip 参数(请完整复制浏览器地址栏里的整条地址)"
 	}
 	return ""
+}
+
+// newDaemonRouterWith 装配守护进程用的双区路由器。
+//
+// SSID 探测函数必须传 —— 漏了 router 就永远认不出网络,
+// 只能靠 lastProto 兜底(碰巧对,不是识别对)。
+func newDaemonRouterWith(opt *Options, authURL, acid string, log *slog.Logger, lastProto string) *router.Switch {
+	return router.New(router.Config{
+		SSID: platformSSID,
+		Srun: func(ctx context.Context) (router.Portal, error) {
+			// 没有教学区地址时不能构造 srun 客户端 —— 说清楚原因,
+			// 免得用户看到"拉配置失败"这种没法理解的报错
+			if authURL == "" || acid == "" {
+				return nil, errors.New("未配置教学区认证地址(运行 portal setup 补配)")
+			}
+			cli, err := newClient(ctx, opt, authURL, acid, log)
+			if err != nil {
+				return nil, err
+			}
+			cli.SetRefreshContext(srun.RefreshContext{AuthURL: authURL, Acid: acid})
+			return cli, nil
+		},
+		DrcomNew:  func() router.Portal { return dormClient() },
+		LastProto: router.ProtoName(lastProto),
+		SaveLast:  func(p router.ProtoName) { _ = account.SaveProto(string(p)) }, //nolint:errcheck // 持久化失败不影响守护
+	})
 }
 
 // printDormInfo 输出宿舍区在线信息。

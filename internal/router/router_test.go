@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"portal/internal/srun"
@@ -71,6 +72,41 @@ func newFixture(t *testing.T, lastProto ProtoName) *fixture {
 }
 
 // --- SSID 路由 ---
+
+// TestRouterUsesSSIDFromConfig router 必须真的使用配置里的 SSID 探测函数。
+//
+// 回归点:曾经 cmd 装配 router 时漏传 SSID,导致永远"未知网络",
+// 靠 lastProto 兜底 —— 碰巧对,不是识别对。
+func TestRouterUsesSSIDFromConfig(t *testing.T) {
+	f := newFixture(t, "")
+	f.ssid = "SZU_CTC&CMCC"
+	// 断言 Describe 反映的是识别出的区域,不是"未知网络"
+	if d := f.sw.Describe(); !strings.Contains(d, "宿舍") {
+		t.Errorf("Describe 应显示宿舍区,得到 %q", d)
+	}
+	f.ssid = "SZU_WIFI"
+	if d := f.sw.Describe(); !strings.Contains(d, "教学") {
+		t.Errorf("Describe 应显示教学区,得到 %q", d)
+	}
+	f.ssid = ""
+	if d := f.sw.Describe(); !strings.Contains(d, "未知") {
+		t.Errorf("Describe 应显示未知网络,得到 %q", d)
+	}
+}
+
+// 未配置 SSID 探测时不得 panic,应退回"未知网络"。
+func TestRouterWithoutSSIDFunc(t *testing.T) {
+	sw := New(Config{
+		Srun:     func(ctx context.Context) (Portal, error) { return &fakePortal{}, nil },
+		DrcomNew: func() Portal { return &fakePortal{} },
+	})
+	if _, err := sw.CheckOnline(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := sw.Describe(); !strings.Contains(d, "未知") {
+		t.Errorf("无探测函数时应显示未知网络,得到 %q", d)
+	}
+}
 
 func TestRouteTeachSSIDUsesSrun(t *testing.T) {
 	f := newFixture(t, "")

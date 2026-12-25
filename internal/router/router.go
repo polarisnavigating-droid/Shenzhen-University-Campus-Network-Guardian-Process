@@ -81,6 +81,11 @@ func New(cfg Config) *Switch {
 	if cfg.TeachSSID == "" {
 		cfg.TeachSSID = DefaultTeachSSID
 	}
+	if cfg.SSID == nil {
+		// 没给探测函数就永远认不出网络 —— 退回"未知",由调用方兜底。
+		// 显式写成空函数而不是留 nil,便于诊断:Describe 会显示"未知网络"。
+		cfg.SSID = func() string { return "" }
+	}
 	if cfg.DormSSID == "" {
 		cfg.DormSSID = DefaultDormSSID
 	}

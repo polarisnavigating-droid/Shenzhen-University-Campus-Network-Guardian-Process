@@ -11,8 +11,6 @@ import (
 	"portal/internal/account"
 	"portal/internal/daemon"
 	"portal/internal/platform"
-	"portal/internal/router"
-	"portal/internal/srun"
 )
 
 // Login 认证一次。
@@ -223,24 +221,7 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 	// 双区路由:按 SSID 在 srun(教学)/Dr.COM(宿舍)之间切换。
 	// srun 客户端惰性构造(拉配置页需要网络,失败可重试),drcom 构造零开销。
 	envData := account.ReadEnv()
-	sw := router.New(router.Config{
-		Srun: func(ctx context.Context) (router.Portal, error) {
-			// 没有教学区地址时不能构造 srun 客户端 —— 说清楚原因,
-			// 免得用户看到"拉配置失败"这种没法理解的报错
-			if authURL == "" || acid == "" {
-				return nil, errors.New("未配置教学区认证地址(运行 portal setup 补配)")
-			}
-			cli, err := newClient(ctx, opt, authURL, acid, log)
-			if err != nil {
-				return nil, err
-			}
-			cli.SetRefreshContext(srun.RefreshContext{AuthURL: authURL, Acid: acid})
-			return cli, nil
-		},
-		DrcomNew:  func() router.Portal { return dormClient() },
-		LastProto: router.ProtoName(envData.LastProto),
-		SaveLast:  func(p router.ProtoName) { _ = account.SaveProto(string(p)) }, //nolint:errcheck // 持久化失败不影响守护
-	})
+	sw := newDaemonRouterWith(opt, authURL, acid, log, envData.LastProto)
 	// 客户端初始化纳入守护循环:开机时网络可能还没就绪,
 	// 这时拉不到配置页 —— 退避重试直到网络可用,而不是直接退出。
 	// router 构造本身零网络开销,重试发生在 tick 的首次查询里。

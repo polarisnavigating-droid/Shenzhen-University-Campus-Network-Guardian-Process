@@ -3,6 +3,8 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +63,32 @@ func stubSSID(t *testing.T, ssid string) {
 	old := platformSSID
 	platformSSID = func() string { return ssid }
 	t.Cleanup(func() { platformSSID = old })
+}
+
+// TestDaemonRouterUsesSSID 守护进程装配 router 时必须传 SSID 探测函数。
+//
+// 回归点:曾经漏传,router 永远"未知网络",靠 lastProto 兜底 ——
+// 碰巧对,不是识别对。守护进程在 systemd 下就该认得出所在区域。
+func TestDaemonRouterUsesSSID(t *testing.T) {
+	stubSSID(t, "SZU_CTC&CMCC")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	acct := filepath.Join(home, "portal-account.txt")
+	if err := os.WriteFile(acct, []byte(`{"username":"u","password":"p"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sw := newDaemonRouterWith(&Options{Timeout: time.Second}, "", "", nil, "")
+	zone := sw.Describe()
+	if !strings.Contains(zone, "宿舍") {
+		t.Errorf("router 应识别出宿舍区,得到 %q", zone)
+	}
+	// 尚未认证过时 active 为空(显示"待定")是正常的 —— 关键是不能显示"未知网络"
+	if strings.Contains(zone, "未知") {
+		t.Errorf("不应显示未知网络,得到 %q", zone)
+	}
 }
 
 // TestPortalZone 分流判断:探测值直接决定区域。
