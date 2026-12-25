@@ -174,9 +174,16 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 	// 内存指标观测(默认关闭,通过 PORTAL_METRICS 开启)
 	platform.SetupMetrics()
 
+	// 认证地址:命令行 > 记忆文件。宿舍区单用时可能没有教学区地址 ——
+	// 那不该拦住守护进程(router 会按 SSID 选协议,教学区地址只在需要时用)。
 	authURL, acid, err := resolveTarget(trimSpace(opt.URL))
 	if err != nil {
-		return fail(env, err)
+		envData := account.ReadEnv()
+		if envData.AuthURL == "" && envData.DrcomURL != "" {
+			authURL, acid = "", "" // 只有宿舍区配置,继续
+		} else {
+			return fail(env, err)
+		}
 	}
 	// 守护模式强制静默:日志一律写文件
 	log, closeLog := opt.logger(env, "")
@@ -218,6 +225,11 @@ func Daemon(ctx context.Context, env *Env, opt *Options) int {
 	envData := account.ReadEnv()
 	sw := router.New(router.Config{
 		Srun: func(ctx context.Context) (router.Portal, error) {
+			// 没有教学区地址时不能构造 srun 客户端 —— 说清楚原因,
+			// 免得用户看到"拉配置失败"这种没法理解的报错
+			if authURL == "" || acid == "" {
+				return nil, errors.New("未配置教学区认证地址(运行 portal setup 补配)")
+			}
 			cli, err := newClient(ctx, opt, authURL, acid, log)
 			if err != nil {
 				return nil, err
@@ -297,15 +309,15 @@ func Check(env *Env, opt *Options) int {
 
 // Install 安装开机自启服务。
 func Install(ctx context.Context, env *Env, opt *Options) int {
-	// 服务启动时需要完整的认证页 URL(含 ac_id),因此这里保留原始 URL 而非仅 origin。
+	// 服务启动参数只写 `daemon`,不写死某个区的认证页 URL。
+	//
+	// 双区模式下守护进程按当前 WiFi 自选协议(SZU_WIFI → srun,
+	// SZU_CTC&CMCC → Dr.COM),两个区的地址都在记忆文件里。
+	// 把教学区 URL 写进 ExecStart 等于把常驻进程绑死在那一区 ——
+	// 人在宿舍时它仍去查教学区门户。
+	//
+	// 用户显式给了 URL 才写进去(自定义门户/单区部署场景)。
 	rawURL := trimSpace(opt.URL)
-	if rawURL == "" {
-		// 未给 URL:用记忆文件里的地址(origin + ac_id 重组)
-		envData := account.ReadEnv()
-		if envData.AuthURL != "" && envData.Acid != "" {
-			rawURL = envData.AuthURL + "/srun_portal_pc?ac_id=" + envData.Acid
-		}
-	}
 	exe, err := platform.ExecPath()
 	if err != nil {
 		return fail(env, err)

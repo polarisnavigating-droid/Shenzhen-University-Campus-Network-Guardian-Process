@@ -2,25 +2,46 @@ package platform
 
 import "testing"
 
-func TestParseNmcliOutput(t *testing.T) {
-	cases := []struct {
-		name string
-		in   string
-		want string
-	}{
-		{"当前连接宿舍", "no:DIRECT-NJLAPTOP\nyes:SZU_CTC&CMCC\nno:SZU_WIFI\n", "SZU_CTC&CMCC"},
-		{"当前连接教学区", "yes:SZU_WIFI\nno:SZU_CTC&CMCC\n", "SZU_WIFI"},
-		{"无活动连接", "no:a\nno:b\n", ""},
-		{"空输出", "", ""},
-		{"SSID 含转义冒号", "yes:My\\:Net\n", "My:Net"},
-		{"SSID 前后无多余空格", "yes:  SZU_WIFI  \n", "SZU_WIFI"},
+// TestParseNmcliDev 真实场景:nmcli 的 ACTIVE 列常为 no(多连接时),
+// 必须用 DEVICE/STATE/CONNECTION 判据。
+func TestParseNmcliDev(t *testing.T) {
+	real := "wlp0s20f3:connected:SZU_CTC&CMCC\n" +
+		"enx00e04c5e2730:connected:Wired connection 1\n" +
+		"lo:connected (externally):lo\n" +
+		"p2p-dev-wlp0s20f3:disconnected:\n" +
+		"enp4s0:unavailable:\n"
+	if got := parseNmcliDev(real); got != "SZU_CTC&CMCC" {
+		t.Errorf("应解析出无线 SSID,得到 %q", got)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := parseNmcliOutput(c.in); got != c.want {
-				t.Errorf("parseNmcliOutput(%q) = %q, want %q", c.in, got, c.want)
-			}
-		})
+
+	// 只有有线连接 → 没有 SSID
+	onlyWired := "enp4s0:connected:Wired connection 1\n"
+	if got := parseNmcliDev(onlyWired); got != "" {
+		t.Errorf("只有有线时应为空,得到 %q", got)
+	}
+
+	// 无线在前、有线在后 → 取无线
+	wirelessFirst := "wlp0s20f3:connected:SZU_WIFI\nenp4s0:connected:Wired connection 1\n"
+	if got := parseNmcliDev(wirelessFirst); got != "SZU_WIFI" {
+		t.Errorf("应取无线 SSID,得到 %q", got)
+	}
+
+	// 无连接
+	if got := parseNmcliDev("enp4s0:unavailable:\n"); got != "" {
+		t.Errorf("无连接时应为空,得到 %q", got)
+	}
+
+	// 空输出
+	if got := parseNmcliDev(""); got != "" {
+		t.Errorf("空输出应为空,得到 %q", got)
+	}
+}
+
+// 有线在前、无线在后:也要能找到无线 SSID。
+func TestParseNmcliDevWirelessAfterWired(t *testing.T) {
+	in := "enp4s0:connected:Wired connection 1\nwlp0s20f3:connected:SZU_CTC&CMCC\n"
+	if got := parseNmcliDev(in); got != "SZU_CTC&CMCC" {
+		t.Errorf("应跳过有线取无线,得到 %q", got)
 	}
 }
 

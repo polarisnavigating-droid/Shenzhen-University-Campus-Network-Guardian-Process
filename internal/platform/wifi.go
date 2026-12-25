@@ -22,8 +22,11 @@ func WiFiSSID() string {
 
 	// Linux:首选 NetworkManager(nmcli,桌面发行版基本都有),
 	// 退回 wireless-tools(iwgetid)。两个都没有 → 未知网络。
-	if out, err := exec.Command("nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi").Output(); err == nil {
-		if ssid := parseNmcliOutput(string(out)); ssid != "" {
+	//
+	// 用 `dev` 而非 `dev wifi`:后者只列无线设备,活动状态不稳;
+	// `dev` 能同时覆盖有线与无线,配合 STATE/CONNECTION 更可靠。
+	if out, err := exec.Command("nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION", "dev").Output(); err == nil {
+		if ssid := parseNmcliDev(string(out)); ssid != "" {
 			return ssid
 		}
 	}
@@ -33,19 +36,44 @@ func WiFiSSID() string {
 	return ""
 }
 
-// parseNmcliOutput 解析 `nmcli -t -f ACTIVE,SSID dev wifi` 输出。
+// parseNmcliDev 解析 `nmcli -t -f DEVICE,STATE,CONNECTION dev` 输出,
+// 返回第一个已连接设备的连接名(SSID)。
 //
-// 每行形如 "yes:名字" / "no:名字";-t 分隔模式下 SSID 里的冒号会被转义为 "\:"。
-// 取第一个活动连接。
-func parseNmcliOutput(out string) string {
+// 不用 `dev wifi` 的 ACTIVE 列:它表示"是否为默认活动连接",
+// 在 NetworkManager 多连接场景下常为 no,即使设备确实已连上。
+// STATE=connected + CONNECTION 非空才是可靠判据。
+func parseNmcliDev(out string) string {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "yes:") {
+		if line == "" {
 			continue
 		}
-		return unescapeNmcli(strings.TrimSpace(strings.TrimPrefix(line, "yes:")))
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		state, conn := parts[1], parts[2]
+		if !strings.HasPrefix(state, "connected") {
+			continue
+		}
+		conn = strings.TrimSpace(conn)
+		if conn == "" {
+			continue
+		}
+		// 有线连接的 CONNECTION 是 "Wired connection 1" 之类,不是 SSID ——
+		// 跳过它继续找,别因为插着网线就漏掉无线
+		if isWiredProfile(conn) {
+			continue
+		}
+		return unescapeNmcli(conn)
 	}
 	return ""
+}
+
+// isWiredProfile 判断连接名是否为有线连接配置(不是 SSID)。
+func isWiredProfile(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(lower, "wired") || strings.HasPrefix(lower, "有线")
 }
 
 // unescapeNmcli 还原 nmcli -t 输出里转义的反斜杠与冒号。
