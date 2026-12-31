@@ -184,12 +184,25 @@ func (d *Daemon) SetAuthLocker(l AuthLocker) { d.authLocker = l }
 func (d *Daemon) State() State { return d.state }
 
 // setState 切换状态并在发生变化时记日志。
+//
+// 日志策略:正常路径不输出,只有问题或状态实质变化才记。
+// "检查中"是瞬时状态 —— 每轮轮询都经过它(在线→检查中→在线),
+// 记下来就是每天上万行噪声。涉及瞬时状态的变迁一律不记。
 func (d *Daemon) setState(s State) {
 	if d.state == s {
 		return
 	}
-	d.log.Info("状态变化", "从", d.state.String(), "到", s.String())
+	old := d.state
 	d.state = s
+	if isTransientState(old) || isTransientState(s) {
+		return
+	}
+	d.log.Info("状态变化", "从", old.String(), "到", s.String())
+}
+
+// isTransientState 判断状态是否为瞬时态(轮询过程会经过,不构成事件)。
+func isTransientState(s State) bool {
+	return s == StateChecking
 }
 
 // Run 运行守护循环直到 ctx 被取消。
@@ -214,7 +227,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			d.log.Info("守护进程退出", "最终状态", d.state.String())
+			// 中断先提示再退出 —— 用户主动停的是"被中断",不是故障,
+			// 但要让人知道它确实停了、为什么停
+			d.log.Info("收到中断信号,正在退出", "最终状态", d.state.String())
 			return ctx.Err()
 		case <-timer.C:
 			d.tick(ctx)
@@ -236,9 +251,7 @@ func (d *Daemon) tick(ctx context.Context) {
 		return
 
 	case online:
-		if !d.online {
-			d.log.Info("已在线", "用户", d.client.UserInfoOf().UsernameWithDomain)
-		}
+		// 已在线是正常路径,不记日志(要排障时看启动那条的目标信息即可)
 		d.online = true
 		d.failures = 0
 		d.setState(StateOnline)
@@ -246,10 +259,9 @@ func (d *Daemon) tick(ctx context.Context) {
 
 	default:
 		// 服务端明确返回非在线 → 确认掉线
+		// 掉线是真问题,记一条;之后"尝试认证/认证成功"属正常流程,不记
 		if d.online {
 			d.log.Warn("检测到掉线,准备重连")
-		} else {
-			d.log.Info("当前离线,尝试认证")
 		}
 		d.online = false
 		d.setState(StateAuthenticating)
@@ -281,9 +293,7 @@ func (d *Daemon) tryReconnect(ctx context.Context) {
 		d.authFailures = 0
 		d.online = true
 		d.setState(StateOnline)
-		d.log.Info("重新认证成功",
-			"用户", d.client.UserInfoOf().UsernameWithDomain,
-			"IP", d.client.UserInfoOf().OnlineIP)
+		// 重新认证成功是正常路径 —— 不记日志(掉线那条已说明发生了什么)
 		return
 	}
 
@@ -320,7 +330,6 @@ func (d *Daemon) refreshRuntime(ctx context.Context) {
 		d.log.Warn("刷新配置失败", "错误", err.Error())
 		return
 	}
-	d.log.Info("已刷新认证配置", "IP", d.client.UserInfoOf().OnlineIP)
 	d.authFailures = 0 // 刷新过就重置计数,给新的配置一次机会
 }
 
@@ -335,9 +344,6 @@ func (d *Daemon) reloadCredentials() {
 	if err != nil {
 		d.log.Warn("重读账号文件失败", "错误", err.Error())
 		return
-	}
-	if acct.Password != d.acct.Password {
-		d.log.Info("检测到账号密码已更新")
 	}
 	d.acct = acct
 }

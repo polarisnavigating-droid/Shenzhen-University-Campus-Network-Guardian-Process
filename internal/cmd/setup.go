@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"portal/internal/account"
+	"portal/internal/drcom"
 	"portal/internal/platform"
+	"portal/internal/router"
 	"portal/internal/srun"
 )
 
@@ -77,9 +79,17 @@ func (u *setupUI) run(ctx context.Context, env *Env, opt *Options) int {
 		return fail(env, err)
 	}
 
+	// 3.5 宿舍区配置(可选,直接回车用默认)
+	dormURL, dormPageURL, err := u.askDorm()
+	if err != nil {
+		return fail(env, err)
+	}
+
 	// 4. 确认
 	t.Printf("\n%s请确认以下信息:%s\n", dim, rst)
 	t.Printf("  认证地址  %s\n", url)
+	t.Printf("  宿舍地址  %s\n", dormURL)
+	t.Printf("  宿舍认证页 %s\n", dormPageURL)
 	t.Printf("  校园卡号 %s\n", username)
 	t.Printf("  密码    %d 个字符\n\n", len(password))
 	ok, err := t.Confirm("确认无误?", true)
@@ -102,6 +112,22 @@ func (u *setupUI) run(ctx context.Context, env *Env, opt *Options) int {
 		return fail(env, fmt.Errorf("保存账号失败: %w", err))
 	}
 	t.Printf("%s✔%s 账号已保存到 %s%s%s %s(权限 600)%s\n", grn, rst, bold, acctPath, rst, dim, rst)
+
+	// 5.5 双区配置写入记忆文件(读-改-写,不覆盖既有字段);
+	// 上次协议按当前所处网络预置,未知网络时守护进程优先试它
+	envData := account.ReadEnv()
+	envData.DrcomURL = dormURL
+	if dormPageURL != "" {
+		envData.DrcomPageURL = dormPageURL
+	}
+	if portalZone() == "dorm" {
+		envData.LastProto = "drcom"
+	} else {
+		envData.LastProto = "srun"
+	}
+	if err := account.SaveEnvFull(envData); err != nil {
+		t.Printf("%s  (宿舍区配置保存失败: %v)%s\n", yel, err, rst)
+	}
 
 	// 6. 认证(失败可重试)
 	if !u.authenticate(ctx, env, opt, acct, url) {
@@ -152,6 +178,45 @@ func (u *setupUI) reauthOnly(ctx context.Context, env *Env, opt *Options) int {
 	}
 	u.offerService(env, opt)
 	return 0
+}
+
+// askDorm 询问宿舍区两项配置:门户 base 地址与认证页 URL。
+//
+// 认证页 URL 必须带 wlanuserip/wlanacip(Dr.COM 登录靠它们定位设备,
+// 缺了服务器返回 503)。用户从浏览器地址栏整条复制即可。
+func (u *setupUI) askDorm() (portalURL, pageURL string, err error) {
+	t := u.term
+
+	t.Printf("%s宿舍区认证地址%s %s(宿舍 WiFi %s 使用;直接回车用默认)%s\n",
+		cyn, rst, dim, router.DefaultDormSSID, rst)
+	t.Printf("  %s默认: %s%s\n", dim, drcom.DefaultPortalURL, rst)
+	s, err := t.Line(fmt.Sprintf("  %s>%s ", bold, rst))
+	if err != nil {
+		return "", "", err
+	}
+	if s == "" {
+		portalURL = drcom.DefaultPortalURL
+	} else if msg := validateDormURL(s); msg != "" {
+		t.Printf("%s  ✗ %s%s\n", yel, msg, rst)
+		return "", "", fmt.Errorf("%s", msg)
+	} else {
+		portalURL = s
+	}
+
+	t.Printf("%s宿舍区认证页地址%s %s(浏览器地址栏整条复制,含 wlanuserip/wlanacip;直接回车稍后配置)%s\n",
+		cyn, rst, dim, rst)
+	p, err := t.Line(fmt.Sprintf("  %s>%s ", bold, rst))
+	if err != nil {
+		return "", "", err
+	}
+	if p == "" {
+		return portalURL, "", nil
+	}
+	if msg := validateDormPageURL(p); msg != "" {
+		t.Printf("%s  ✗ %s%s\n", yel, msg, rst)
+		return "", "", fmt.Errorf("%s", msg)
+	}
+	return portalURL, p, nil
 }
 
 // askURL 询问认证服务器地址,带格式校验与重试。
@@ -274,7 +339,10 @@ func (u *setupUI) tryAuth(ctx context.Context, env *Env, opt *Options, acct *acc
 	}
 
 	// 记住地址,后续命令可省略
-	if err := account.SaveEnv(origin, acid); err != nil {
+	// (读-改-写:保留 drcomURL/lastProto 等双区字段)
+	envData := account.ReadEnv()
+	envData.AuthURL, envData.Acid = origin, acid
+	if err := account.SaveEnvFull(envData); err != nil {
 		t.Printf("%s✗%s 保存认证地址失败: %v\n\n", red, rst, err)
 		return false
 	}

@@ -134,13 +134,15 @@ make cross            # 编译通过
 
 ## 8. 项目速览
 
-深大校园网(Srun 认证协议)的命令行客户端与守护进程。
+深大校园网的命令行客户端与守护进程,**双区双协议**:
+教学区 `SZU_WIFI`(srun 深澜)、宿舍区 `SZU_CTC&CMCC`(Dr.COM eportal),
+按 SSID 自动切换(`internal/router`)。
 
 - **模块**:`module portal`
 - **二进制**:`portal`
 - **支持平台**:Windows / Linux(交叉编译 5 个目标)
 - **零第三方依赖**,只用 Go 标准库
 - **常驻内存**:约 10 MB(RSS)
-- **分层**:`cmd → daemon → srun → 标准库`,`platform` 收敛平台差异
+- **分层**:`cmd → daemon → {srun, drcom} → 标准库`,`router` 做协议路由,`platform` 收敛平台差异
 
 详见 `README.md` 与 `docs/`。

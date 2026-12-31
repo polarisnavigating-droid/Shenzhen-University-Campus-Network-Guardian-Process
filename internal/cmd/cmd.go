@@ -33,6 +33,9 @@ type Options struct {
 	LogKeep int
 	// Portable 启用便携模式:配置与运行数据都在可执行文件同目录。
 	Portable bool
+	// InstallPath 是 config --install 的目标目录(装一份二进制到 PATH 里)。
+	// 空则不安装。
+	InstallPath string
 }
 
 // Env 承载命令执行所需的外部依赖,便于测试注入。

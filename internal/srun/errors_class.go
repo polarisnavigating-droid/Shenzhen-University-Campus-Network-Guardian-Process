@@ -125,6 +125,16 @@ func classifyNetworkError(err error) ErrorKind {
 // code 是错误码(E2531 这类),message 是错误文案。
 // 服务端有时只在 message 里给出英文错误串(如 some_parameter_error),
 // 这时也要能归类 —— 只看 code 会把它误判成临时错误。
+// containsAny 判断 s 是否包含 subs 中任一子串。
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
 func classifyAuthError(code, message string) ErrorKind {
 	if permanentCodes[code] {
 		return KindPermanent
@@ -135,8 +145,8 @@ func classifyAuthError(code, message string) ErrorKind {
 		case strings.Contains(message, "parameter_error"):
 			// 请求参数有问题(账号格式不对等),重试无用
 			return KindPermanent
-		case strings.Contains(message, "password") || strings.Contains(message, "bind"):
-			// 凭据相关
+		case containsAny(message, "password", "密码", "bind", "账号或密码", "用户名或密码"):
+			// 凭据相关(srun 返回英文,Dr.COM 返回中文文案)
 			return KindPermanent
 		}
 	}

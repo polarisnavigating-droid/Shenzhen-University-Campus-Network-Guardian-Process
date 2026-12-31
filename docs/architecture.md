@@ -35,21 +35,26 @@
                     login/status/logout            路径 · 便携模式 · 单实例锁
                     daemon/install/check            认证锁 · 服务安装 · 信号
                            │                        日志轮转 · 原子写入 · 内存预算
-                           ▼
-                   internal/daemon
-        Bootstrapper(启动容错) · 状态机 · 错误分类
+                           ▼                        SSID 探测
+                   internal/daemon ◄── internal/router
+        Bootstrapper(启动容错) · 状态机 · 错误分类    SSID→协议路由(双区)
         退避抖动 · 配置刷新 · 凭据重载
                            │
-                           ▼
-                     internal/srun  ◄──── internal/account
-       协议层(HTTP + 加密 + 错误码 + 刷新)      账号文件 · 记忆文件
+              ┌────────────┴────────────┐
+              ▼                         ▼
+        internal/srun ◄─┐        internal/drcom
+     教学区(深澜协议)    │        宿舍区(Dr.COM eportal)
+     HTTP+加密+错误码    └ internal/account
+                          账号文件 · 记忆文件(双区)
                            │
                            ▼
                       Go 标准库
 ```
 
 **依赖方向严格单向**,无环。`srun` 与 `platform` 之间没有依赖关系 —— 这是刻意的:
-协议层不该知道路径和服务的存在。
+协议层不该知道路径和服务的存在。`daemon` 不认识任何具体协议 —— 它依赖
+`PortalClient` 接口,`srun.Client`、`drcom.Client`、`router.Switch` 都结构化满足,
+无需导入。`router` 依赖两个协议包,是唯一知道"两种协议并存"的地方。
 
 ### 三种关系,不要混在一张图里
 
@@ -67,11 +72,28 @@
 | 包 | 职责 | 不做什么 |
 |---|---|---|
 | `main` | flag 解析、GC 收紧、命令分发 | 不含业务逻辑 |
-| `cmd` | 命令编排、输出呈现、退出码 | 不碰加密/JSONP/路径细节 |
-| `daemon` | 生命周期、状态机、重试策略 | 不碰 HTTP 细节、不知道错误码含义 |
-| `srun` | HTTP 协议、加解密、错误分类、配置刷新 | 不知道文件路径、服务、UI |
-| `account` | 账号与记忆文件的读写 | 不知道认证协议 |
-| `platform` | 一切平台差异 | 不知道业务语义 |
+| `cmd` | 命令编排、输出呈现、退出码、双区分流 | 不碰加密/JSONP/路径细节 |
+| `daemon` | 生命周期、状态机、重试策略 | 不碰 HTTP 细节、不知道错误码含义、不知道具体协议 |
+| `router` | SSID→协议路由、未知网络试探、上次协议记忆 | 不碰协议细节 |
+| `srun` | 教学区协议:HTTP、加解密、错误分类、配置刷新 | 不知道文件路径、服务、UI、另一种协议 |
+| `drcom` | 宿舍区协议:eportal JSONP、无加密 | 不知道文件路径、服务、UI、另一种协议 |
+| `account` | 账号与记忆文件(含双区字段)的读写 | 不知道认证协议 |
+| `platform` | 一切平台差异(含 WiFi SSID 探测) | 不知道业务语义 |
+
+### 双区路由规则
+
+深大两个校区/区域用不同的认证系统,SSID 是唯一的网络判据:
+
+| 当前 WiFi | 区域 | 协议 | 门户 |
+|---|---|---|---|
+| `SZU_WIFI` | 教学区 | srun(深澜) | net.szu.edu.cn |
+| `SZU_CTC&CMCC` | 宿舍区 | Dr.COM(eportal) | 172.30.255.42:801 |
+| 其他 / 有线 / 探测失败 | 未知 | 先试上次成功的,不行两个都试 | — |
+
+未知网络的在线判定语义(与单协议一致,守护层依赖它):
+任一协议**确认在线** → 在线;有协议**明确回答离线**且无人在线 → 离线(可重连);
+**全部查询失败** → 查询失败(只退避,绝不重连)。SSID 探测任何失败都归入
+"未知"而非误判 —— 宁可多试一个协议,不可认错网络。
 
 ---
 
@@ -149,6 +171,33 @@ crypto_test.go  逐字节断言
 双栈时两路并发认证,先成功者胜。
 
 `endpoint()` 切换另一栈时只替换主机名、保留原端口 —— 与 URL 的 hostname setter 语义一致。
+
+---
+
+## 协议层(`drcom`)
+
+宿舍区(Dr.COM 城市热点)与 srun 截然不同:**无加密、无 challenge**,
+纯 GET + JSONP,参数明文,响应 UTF-8。实现是对 2026-12 实测服务器的忠实复刻:
+
+| 端点(`:801/eportal/portal/`) | 用途 | 关键行为 |
+|---|---|---|
+| `online_list` | 状态查询 | **按来源 IP 过滤**,只返回本机线的会话;空列表 = 离线 |
+| `login` | 登录 | **先查 IP 后验密码**;已在线直接回 `ret_code=2`,视为成功 |
+| `logout` | 注销 | **按来源 IP 注销**,`user_index` 参数无效(实测验证) |
+
+设计要点:
+
+- **JSONP 剥壳不认 callback 名**:`parseJSONP` 找首个 `(` 与末个 `)`,
+  callback 叫什么都行;纯 JSON 响应也能解析
+- **错误分类复用 srun 的词表**:登录失败包成 `srun.AuthError`(code 为空),
+  中文文案("密码错误")由 `classifyAuthError` 判为永久错误 → daemon 进 NEEDS_ATTENTION
+- **"已经在线"不是错误**:`ret_code=2` 返回 nil,下一轮 CheckOnline 自然确认;
+  这与服务器"先 IP 后密码"的校验顺序一致
+- **字段宽容**:`time_long` 可能是数字或字符串,与 srun 的 flex 类型同一哲学
+
+实测记录:认证页 `Server: DrcomServer1.0`,页面 GBK 编码(仅影响网页,API 是 UTF-8),
+登录页 JS 动态加载且部署不全(框架 JS 全 404),`loadConfig` 显示
+`login_method=1`、`en_md5=0`(密码不加密)、`account_suffix=""`(无运营商后缀)。
 
 ---
 
@@ -431,14 +480,18 @@ func setup(ctx, env, opt) (cli *srun.Client, log *slog.Logger,
 
 | 命令 | 实现要点 |
 |---|---|
-| `login` | 已在线则跳过认证直接显示;成功后写记忆文件;与守护互斥 |
-| `status` | 退出码区分在线/离线 |
-| `logout` | 先查在线状态(注销需要知道当前账号);与守护互斥 |
+| `login` | 按 SSID 分流(宿舍区走 Dr.COM);已在线则跳过认证直接显示;成功后写记忆文件;与守护互斥 |
+| `status` | 按 SSID 分流;退出码区分在线/离线 |
+| `logout` | 按 SSID 分流;先查在线状态(注销需要知道当前账号);与守护互斥 |
+| `daemon` | router 双区路由;SSID 变化自动换协议;未知网络试探并记住 |
 | `run` | 单实例锁 → 轮转日志 → 初始化重试 → 保活循环 |
 | `check` | 离线校验账号文件 + 显示各路径 |
 | `install` | 生成并启用自启项;`--no-enable` 只生成 |
 | `uninstall` | 清理自启项 |
 | `service` | 查询自启状态 |
+
+> 测试注意:命令测试**必须打桩 SSID 探测**(`stubSSID`)。不打桩时,
+> 测试机会按真实所处 WiFi 分流 —— 本机若在宿舍 SSID 上,就会发真实网络请求。
 
 ---
 
@@ -447,12 +500,21 @@ func setup(ctx, env, opt) (cli *srun.Client, log *slog.Logger,
 ### 格式
 
 ```json
-// portal-account.txt
+// portal-account.txt(两个区共用同一账号密码)
 {"username": "你的校园卡号", "password": "..."}
 
-// .srun_portal.json
-{"authURL": "https://net.szu.edu.cn", "acid": "2"}
+// .srun_portal.json —— 双区扩展字段向后兼容,旧文件照常读取
+{
+  "authURL": "https://net.szu.edu.cn",   // 教学区门户(srun)
+  "acid": "2",                            // 教学区 ac_id
+  "drcomURL": "http://172.30.255.42:801", // 宿舍区门户(Dr.COM),缺省用实测默认
+  "lastProto": "srun"                     // 上次成功协议,未知网络时优先试
+}
 ```
+
+> **写记忆文件必须读-改-写**(`SaveEnvFull`/`SaveProto`),禁止整文件覆盖
+> —— `SaveEnv(authURL, acid)` 只在明确"重置双区字段"时使用,否则会把
+> drcomURL/lastProto 抹掉,表现为宿舍区配置莫名丢失。
 
 ### 读写必须一致
 

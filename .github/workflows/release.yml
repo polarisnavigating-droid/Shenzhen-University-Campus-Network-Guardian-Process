@@ -66,17 +66,27 @@ jobs:
           SUFFIX: ${{ matrix.suffix }}
           TAG: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: |
           # matrix.target 形如 linux/amd64,拆成 GOOS/GOARCH
           export GOOS="${TARGET%/*}" GOARCH="${TARGET#*/}"
-          # 校验 tag 格式,只允许 vX.Y.Z 形式(防止异常 ref 注入到 ldflags)
-          if ! echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+          # 校验 tag 格式,只允许 vX.Y.Z 形式(防止异常 ref 注入到 ldflags)。
+          # 只在 tag 触发时校验 —— PR 与分支构建的 ref_name 是分支名或 merge,
+          # 不是版本号,校验它们会让每个 PR 的构建都失败。
+          if [ "$IS_TAG" = "true" ] && ! echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
             echo "非法的版本标签: $TAG"; exit 1
+          fi
+          # 版本号:tag 构建用标签,分支/PR 构建用提交短号 —— 不要把分支名
+          # 当版本号(分支名含 "/",也会让 "portal version" 显示得莫名其妙)
+          if [ "$IS_TAG" = "true" ]; then
+            VERSION="${TAG}"
+          else
+            VERSION="${SHA::8}"
           fi
           # TAG/SHA 只作为 ldflags 的值传入,不参与命令解析
           CGO_ENABLED=0 go build -trimpath \
             -ldflags "-s -w \
-              -X 'main.Version=${TAG}' \
+              -X 'main.Version=${VERSION}' \
               -X 'main.commit=${SHA}' \
               -X 'main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)'" \
             -o "dist/portal-${SUFFIX}" .

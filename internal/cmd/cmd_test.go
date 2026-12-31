@@ -100,6 +100,9 @@ func TestCheckBadAccountFile(t *testing.T) {
 }
 
 func TestLoginWithoutURLFails(t *testing.T) {
+	// SSID 探测必须打桩:测试机可能真连着宿舍 WiFi,
+	// 不打桩会走到 Dr.COM 路径发真实网络请求
+	stubSSID(t, "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
